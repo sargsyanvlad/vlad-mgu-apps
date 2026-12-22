@@ -29,6 +29,8 @@ ctl.enable();ctl.toggleFit();assert.strictEqual(sent.length,0,'new UI cannot ena
 ctl.status.enabled=true;ctl.disable();assert.strictEqual(sent.pop().cmd,'disable','old service can still be disabled');
 ctl.status={enabled:false,layout:'auto',profile:'balanced'};
 ctl.enable();ctl.toggleFit();assert.deepStrictEqual(sent,[{cmd:'enable'},{cmd:'view-overview'}]);
+ctl.status.diagnostics={second:{state:'no',build:'G_20w28.3-1-2',library:'0123456789',carplay:'8ae226bae7'}};
+assert.strictEqual(ctl.layoutLabel(),'2nd screen: NO; G_20w28.3-1-2; lib 01234567; cp 8ae226ba');
 console.log('PASS: partial-update compatibility guard and view-control protocol');
 
 const p=require('../tools/vlad-carplay-mirror/carplay-map-cluster');

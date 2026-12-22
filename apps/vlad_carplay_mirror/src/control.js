@@ -212,7 +212,14 @@ class MapToggleControl extends EventEmitter {
         this.ctl.send({cmd: 'view-' + profiles[(profiles.indexOf(current)+1) % profiles.length]});
     }
 
-    layoutLabel() { return this.compatible() ? 'Mode: Dashboard only (automatic)' : 'Update mirror service to 0.1.2'; }
+    /* The row that said "Dashboard only": since 0.2.1, whether a second screen of the phone's own is possible here. */
+    layoutLabel() {
+        if (!this.compatible()) return 'Update mirror service to 0.1.2';
+        const r = this.status.diagnostics && this.status.diagnostics.second;
+        if (!r) return 'Mode: Dashboard only (automatic)';
+        return '2nd screen: ' + (r.state === 'yes' ? 'YES' : r.state === 'no' ? 'NO' : 'unknown') + '; ' + (r.build || 'build ?') +
+            '; lib ' + String(r.library).slice(0, 8) + '; cp ' + String(r.carplay).slice(0, 8);
+    }
 
     fitLabel() {
         const p = this.status && this.status.profile;

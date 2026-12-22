@@ -511,6 +511,13 @@ function main() {
         ', formato ' + (a.requireFormat ? 'Dashboard (meio>=' + a.fmt.tMap + '% células<=' + a.fmt.tCells + ')' : 'OFF'));
     cr.connect();
 
+    /* 0.2.1: read once: can this unit's CarPlay have a second screen of its own (second_screen.js) */
+    require('./second_screen.js').check().then((r) => {
+        diagnostics.second = r;
+        log('second screen: hook111 ' + r.state + ', build ' + (r.build || '?') + ', library ' + r.library + ', carplay ' + r.carplay);
+        if (hub) hub.status();
+    }).catch((e) => log('second screen: ' + e.message));
+
     const ctlState = { masterEnabled: !a.startDisabled };
     let hub = null;
     const gate = a.gate ? startGate(a.gateInitial !== 'menu', log, (front, o) => { log('>> screenOwner=' + o + ' -> ' + (front ? 'MOSTRAR mapa' : 'ESCONDER (mapa stock volta)')); if (!front) { fmtState = false; apply(false); } if (hub) hub.status(); })

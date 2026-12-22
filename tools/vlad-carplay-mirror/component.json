@@ -1,7 +1,7 @@
 {
   "id": "vlad-carplay-mirror",
   "kind": "tool",
-  "version": "0.2.0",
+  "version": "0.2.1",
   "title": "CarPlay Map Mirror service",
   "description": "Mirrors the CarPlay Dashboard map; no CarPlay firmware patch. Enable from its companion app.",
   "mguHmi": [
@@ -16,6 +16,11 @@
     {
       "path": "carplay-map-cluster.js",
       "from": "carplay-map-cluster.js",
+      "mode": "0644"
+    },
+    {
+      "path": "second_screen.js",
+      "from": "second_screen.js",
       "mode": "0644"
     },
     {
