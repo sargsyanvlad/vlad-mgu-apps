@@ -25,7 +25,7 @@ async function run() {
         drop() { this.options = null; }
         status() { this.emit('status', 'upload: cap 1024 KB/s'); }
         set(ref, options) { this.updates.push(options); }
-        frame(ref, bytes) { frames++; this.size = bytes.length; }
+        frame(ref, bytes) { frames++; this.size = bytes.length; return true; }
         close() {}
     }
     const proxy = {

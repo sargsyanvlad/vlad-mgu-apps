@@ -16,6 +16,8 @@ python3 tools/check_background.py /path/to/woc-logs-test.tar.gz --carplay 2026-1
 
 Substitute real switch times including offsets. Omit both for a whole-log summary. The tool reads only `samples.log` and rotations using the [upstream sampler format](https://github.com/robertnisipeanu/idrive-apps/blob/f2b4eabf3da09078a88ea79749768a125cdb5192/native/waze-on-cluster/daemon/src/sampler.rs). It counts seconds with incoming frames, pictures offered to the cluster, and both in the same sample. `last_both` is the last such second relative to the switch. Renderer uploads include unrelated clients. Gaps are inconclusive. Counters alone cannot identify Yandex or prove a visible, live route.
 
+For a side-by-side bench comparison, check out the `codex/carplay-cluster` branch of both repositories in sibling directories. Run `node tests/horizon.js` from this repository. It exercises both real JavaScript clients against a simulated renderer, including a rejected frame, handoff, popup and release. Use `NESKUCHNO_PATH` for another checkout location. This branch uses the same component IDs as main. Keep the app and its service together. If a newer version is installed, use the bench test and avoid an in-place downgrade.
+
 ## Install from the car
 
 1. Keep the standard sources `robertnisipeanu/mgu-store` and `robertnisipeanu/idrive-apps` enabled and online.

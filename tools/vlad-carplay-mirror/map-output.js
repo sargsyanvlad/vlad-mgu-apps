@@ -116,8 +116,12 @@ class MapOutput {
             }
             if (!this.ref) throw new Error('Renderer rejected map layer');
         }
-        if (this.args.mode === 'video') cr.frame(this.ref, pixels, frame);
-        else cr.pixels(this.ref, null, pixels);
+        const accepted = this.args.mode === 'video'
+            ? cr.frame(this.ref, pixels, frame) : cr.pixels(this.ref, null, pixels);
+        if (!accepted) {
+            this.hide();
+            throw new Error('Renderer rejected map frame');
+        }
         if (!this.visible) cr.set(this.ref, {visible: true});
         this.visible = true;
     }
