@@ -212,7 +212,12 @@ class MapToggleControl extends EventEmitter {
         this.ctl.send({cmd: 'view-' + profiles[(profiles.indexOf(current)+1) % profiles.length]});
     }
 
-    layoutLabel() { return this.compatible() ? 'Mode: Dashboard only (automatic)' : 'Update mirror service to 0.1.2'; }
+    layoutLabel() {
+        const src = this.status && this.status.source;
+        if (src === 'independent') return 'Source: Maps on cluster (independent)';
+        if (src === 'panel') return 'Dashboard mirror in cluster theme';
+        return this.compatible() ? 'Source: CarPlay Dashboard' : 'Update mirror service';
+    }
 
     fitLabel() {
         const p = this.status && this.status.profile;
@@ -265,6 +270,9 @@ class MapToggleControl extends EventEmitter {
         case 'on':
             return 'Map mirror active';
         case 'standby':
+            if (s.source === 'independent') return 'Mirror paused for Maps on cluster';
+            if (s.source === 'hidden') return 'Map hidden by cluster theme';
+            if (s.source === 'checking') return 'Waiting for cluster renderer';
             return s.carplay ? 'Waiting for Dashboard layout' : 'Open CarPlay Dashboard on centre screen';
         case 'off':
             return 'Map mirror off';

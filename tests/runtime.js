@@ -21,9 +21,11 @@ async function run() {
         constructor() { super(); client = this; this.updates = []; }
         video(options) { this.options = options; return 1; }
         image(options) { this.options = options; return 1; }
-        connect() {}
+        connect() { this.emit('ready'); }
+        drop() { this.options = null; }
+        status() { this.emit('status', 'upload: cap 1024 KB/s'); }
         set(ref, options) { this.updates.push(options); }
-        frame() { frames++; }
+        frame(ref, bytes) { frames++; this.size = bytes.length; }
         close() {}
     }
     const proxy = {
@@ -49,6 +51,7 @@ async function run() {
     function requireFake(id) {
         if (id === 'fs') return fakeFs;
         if (id === 'net') return fakeNet;
+        if (id === './map-output.js') return require('../tools/vlad-carplay-mirror/map-output');
         if (id === './dashboard.js') return require('../tools/vlad-carplay-mirror/dashboard');
         if (id === './cluster_render_client.js') return {ClusterRender: Renderer};
         if (id === '/usr/lib/someip.node') return {buildProxy: () => Promise.resolve(proxy)};
@@ -71,7 +74,7 @@ async function run() {
     const socket = new EventEmitter();
     socket.write = (s) => writes.push(JSON.parse(s));
     accept(socket);
-    assert.strictEqual(client.options.visible, false, 'map slot starts hidden');
+    assert.strictEqual(client.options, undefined, 'no layer before a verified frame');
     assert.strictEqual(writes[0].enabled, false, 'default-off is reported to the real control protocol');
     assert.strictEqual(writes[0].profile, 'cluster', 'legacy More map setting migrates to Fit cluster');
     subscriptions.onScreenChange('PROJECTED');
@@ -123,6 +126,75 @@ async function run() {
     tick();
     assert.strictEqual(captures, capturesBeforeMenu, 'disable remains effective when CarPlay returns');
     assert.strictEqual(writes[writes.length - 1].enabled, false);
+    // The theme hosts the map under its own layers. A new destination never
+    // gets the old layer's pixels, even with capture in flight.
+    socket.emit('data', Buffer.from('{"cmd":"enable"}\n'));
+    const host = {into:'panel', target:'map', shown:1, x:168, y:220, w:408, h:180, src_w:1088, src_h:480};
+    client.emit('host', 'map', host);
+    tick();
+    assert.strictEqual(client.options.hosted, 'map');
+    assert.strictEqual(client.options.target, 'panel');
+    assert.strictEqual(client.options.vw, 408);
+    assert.strictEqual(client.options.vh, 180);
+    assert.strictEqual(client.size, 408*180*1.5);
+    const shown = frames;
+    delayCapture = true;
+    tick();
+    client.emit('host', 'map', Object.assign({},host,{shown:0}));
+    pendingCapture(null);
+    delayCapture = false;
+    tick();
+    assert.strictEqual(frames, shown, 'popup suppresses pending and subsequent frames');
+    assert.strictEqual(client.options, null);
+    client.emit('host', 'map', Object.assign({},host,{y:620}));
+    tick();
+    assert.strictEqual(frames, shown, 'out-of-bounds host rejected');
+    client.emit('host', 'map', {into:''});
+    tick();
+    assert.strictEqual(client.options.target, 'map');
+    assert.strictEqual(client.options.vw, 1088);
+
+    // A genuine second display is owned by the navigation producer. It can
+    // keep drawing while this process yields without capturing the CID.
+    const native = 'layer 83 video of waze-on-cluster on map, content z 0: shown\n  42 sent, 0 unchanged';
+    client.emit('status', native.replace('on map','on hud'));
+    tick();
+    assert.strictEqual(client.options.target, 'map', 'HUD has no effect');
+    delayCapture = true;
+    tick();
+    client.emit('status', native);
+    const startNative = frames, startCaptures = captures;
+    pendingCapture(null);
+    delayCapture = false;
+    tick();
+    assert.strictEqual(client.options, null, 'mirror drops its layer for the independent stream');
+    assert.strictEqual(writes[writes.length-1].source, 'independent');
+    make('spotify', 'red', 'dark').data.copy(shot);
+    tick();
+    subscriptions.onScreenChange('NATIVE');
+    client.emit('status',native.replace('on map','on panel'));
+    tick();
+    assert.strictEqual(captures,startCaptures,'no centre-display capture while independent');
+    assert.strictEqual(frames,startNative, 'no stale in-flight frame during handoff');
+    client.emit('status',native.replace('shown','hidden'));
+    tick();
+    assert.strictEqual(frames,startNative,'BMW menu remains hidden without a feed');
+    subscriptions.onScreenChange('PROJECTED');
+    tick();
+    assert.strictEqual(frames,startNative,'Spotify remains hidden without a feed');
+    make('dashboard', 'red', 'dark').data.copy(shot);
+    tick();
+    assert.strictEqual(frames,startNative+1,'Dashboard resumes after the source stops');
+    client.emit('host','map',host);
+    tick();
+    client.emit('disconnected');
+    tick();
+    assert.strictEqual(client.options,null,'no replay of the last hosted frame on reconnect');
+    client.emit('ready');
+    tick();
+    assert.strictEqual(client.options.target,'map','reconnect starts with a fresh stock slot');
+    console.log('PASS: independent handoff, hosted viewport, popup, races, privacy and reconnect');
+
     // A tall map fitted into a wide slot retains its top and bottom, with neutral black margins.
     const img = {width: 4, height: 8, channels: 4, bgr: false, data: Buffer.alloc(4 * 8 * 4)};
     for (let y = 0; y < 8; y++) for (let x = 0; x < 4; x++) {

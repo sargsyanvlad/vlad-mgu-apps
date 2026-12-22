@@ -5,3 +5,6 @@ dist/
 connect.txt
 id_rsa*
 node_modules/
+__pycache__/
+woc-logs-*.tar.gz
+samples.log*

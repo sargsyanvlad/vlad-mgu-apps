@@ -469,57 +469,68 @@ function main() {
     cr.on('budget', (c, m, why) => log('budget ' + c + '/' + m + ' KB/s' + (why ? ': ' + why : '')));
     cr.on('refused', (op, ref, why) => { diagnostics.error = 'Renderer: ' + String(why || op).slice(0, 100); log('RECUSADO ' + op + (why ? ': ' + why : '')); });
 
-    const ref = a.mode === 'video'
-        ? cr.video({ target: a.target, x: 0, y: 0, w: outW, h: outH, vw: outW, vh: outH, fps: Math.max(1, Math.round(a.fps)), contend: a.contend, visible: false })
-        : cr.image({ target: a.target, x: 0, y: 0, w: outW, h: outH, iw: outW, ih: outH, contend: a.contend, sampling: 'bilinear', visible: false });
-    if (!ref) { console.error(a.mode + ' layer recusado'); process.exit(1); }
+    const { MapOutput } = require('./map-output.js');
+    let hub = null, fmtState = null;
+    const output = new MapOutput(cr, a, outW, outH, () => {
+        fmtState = null;
+        log('Map output: ' + output.source());
+        if (hub) hub.status();
+    });
     log('alvo ' + a.target + ' ' + outW + 'x' + outH + ' (' + a.mode + '), crop ' + [a.crop.x, a.crop.y, a.crop.w, a.crop.h].join(',') +
         ', fit ' + a.fit + '/' + a.scale + ', captura ' + a.capture + '(' + a.order + '), ' + a.fps + ' fps, gate ' + (a.gate ? 'on' : 'OFF') + (a.requireGuidance ? ' (só navegando)' : '') +
         ', formato ' + (a.requireFormat ? 'Dashboard (meio>=' + a.fmt.tMap + '% células<=' + a.fmt.tCells + ')' : 'OFF'));
     cr.connect();
 
     const ctlState = { masterEnabled: !a.startDisabled };
-    let hub = null;
-    const gate = a.gate ? startGate(a.gateInitial !== 'menu', log, (front, o) => { log('>> screenOwner=' + o + ' -> ' + (front ? 'MOSTRAR mapa' : 'ESCONDER (mapa stock volta)')); if (!front) { fmtState = false; apply(false); } if (hub) hub.status(); })
-        : { front: true, ok: false };
-    let fmtState = null; /* null = ainda não capturou; true = Dashboard; false = outro formato */
+    const gate = a.gate ? startGate(a.gateInitial !== 'menu', log, (front, owner) => {
+        log('screenOwner=' + owner);
+        if (!front || (a.requireGuidance && gate.guidance === false)) {
+            fmtState = false;
+            output.hide();
+        }
+        if (hub) hub.status();
+    }) : {front: true, ok: false};
+    output.enable(ctlState.masterEnabled);
     function ctlStatus() {
-        const fmtOk = !a.requireFormat || fmtState === true;
-        const mirror = ctlState.masterEnabled && gate.front && (!a.requireGuidance || gate.guidance !== false) && fmtOk;
+        const mirror = output.visible;
         return { ev: 'status', state: !ctlState.masterEnabled ? 'off' : (mirror ? 'on' : 'standby'),
-            enabled: ctlState.masterEnabled, carplay: !!gate.front, guidance: gate.guidance, format: fmtState,
+            source: output.source(), enabled: ctlState.masterEnabled, carplay: !!gate.front, guidance: gate.guidance, format: fmtState,
             layout: 'auto', profile: a.profile, fit: a.profile === 'cluster' ? 'cluster' : a.profile === 'overview' ? 'fill' : 'cover',
             diagnostics: Object.assign({}, diagnostics) };
     }
     hub = a.control ? startControl(a.ctlSock, ctlStatus, (cmd) => {
-        if (cmd === 'enable') ctlState.masterEnabled = true;
-        else if (cmd === 'disable') { ctlState.masterEnabled = false; apply(false); }
+        if (cmd === 'enable') { ctlState.masterEnabled = true; output.enable(true); }
+        else if (cmd === 'disable') { ctlState.masterEnabled = false; output.enable(false); }
         else if (/^view-(cluster|balanced|overview|large)$/.test(cmd)) {
-            a.profile = cmd.slice(5); diagnostics.profile = a.profile;
+            output.hide(); a.profile = cmd.slice(5); diagnostics.profile = a.profile;
             try { fs.writeFileSync(viewPath + '.tmp', JSON.stringify({schema: 2, profile: a.profile}) + '\n'); fs.renameSync(viewPath + '.tmp', viewPath); }
             catch (e) { log('View setting was not saved: ' + e.message); }
         }
         log('>> controle: ' + cmd);
     }, log) : null;
 
-    let stopped = false, frames = 0, t0 = Date.now(), shownState = false;
-    function apply(want) {
-        if (want && shownState !== true) { cr.set(ref, { visible: true }); shownState = true; }
-        else if (!want && shownState !== false) { cr.set(ref, { visible: false }); shownState = false; }
+    let stopped = false, frames = 0, t0 = Date.now();
+    function hide() {
+        const was = output.visible;
+        output.hide();
+        if (was && hub) hub.status();
     }
     const endOnce = () => { stopped = true; cr.close(); process.exit(0); };
     function tick() {
         if (stopped) return;
         /* base: ligado + CarPlay na frente (+ navegando, se exigido). Sem isso, nem captura. */
-        const base = ctlState.masterEnabled && gate.front && (!a.requireGuidance || gate.guidance !== false);
-        if (!base) { apply(false); setTimeout(tick, 150); return; }
-        const t = Date.now();
+        output.poll(Date.now());
+        const base = output.allowed() && ctlState.masterEnabled && gate.front && (!a.requireGuidance || gate.guidance !== false);
+        if (!base) { hide(); setTimeout(tick, 150); return; }
+        const t = Date.now(), epoch = output.epoch;
         grab(a, (err, img) => {
-            if (err) { diagnostics.error = String(err.message || err).slice(0, 120); log('captura falhou: ' + (err.message || err)); apply(false); if (a.once) return endOnce(); return setTimeout(tick, 500); }
+            if (stopped) return;
+            if (epoch !== output.epoch || !output.allowed()) return setTimeout(tick, 150);
+            if (err) { diagnostics.error = String(err.message || err).slice(0, 120); log('captura falhou: ' + (err.message || err)); hide(); if (a.once) return endOnce(); return setTimeout(tick, 500); }
             diagnostics.capture = img.width + 'x' + img.height;
             diagnostics.error = '';
             // A screen-change or disable can arrive during asynchronous capture.
-            if (!ctlState.masterEnabled || !gate.front) { apply(false); return setTimeout(tick, 150); }
+            if (!ctlState.masterEnabled || !gate.front) { hide(); return setTimeout(tick, 150); }
             const d = detectDashboard(img, a.fmt);
             diagnostics.format = d.dashboard ? 'Dashboard grid ' + Math.round(d.grid*100) + '%' : 'hidden: not Dashboard';
             if (d.dashboard !== fmtState) {
@@ -527,32 +538,36 @@ function main() {
                 log('Dashboard: ' + d.dashboard + ' grid=' + d.grid.toFixed(2) + ' map=' + d.map.toFixed(2));
                 if (hub) hub.status();
             }
-            if (!d.dashboard) { apply(false); if (a.once) return endOnce(); return setTimeout(tick, Math.max(0, a.fmtInterval - (Date.now()-t))); }
+            if (!d.dashboard) { hide(); if (a.once) return endOnce(); return setTimeout(tick, Math.max(0, a.fmtInterval - (Date.now()-t))); }
             const crop = dashboard.crop(img, a.profile);
-            const fit = a.profile === 'cluster' ? 'cluster' : a.profile === 'overview' ? 'fill' : 'cover';
+            // The stock preset already compensates for gauges. A hosted
+            // rectangle is the usable area itself. Do not inset it twice.
+            const dst = output.host || output.stock;
+            const outW = dst.w, outH = dst.h;
+            const fit = a.profile === 'cluster' ? (output.host ? 'contain' : 'cluster') : a.profile === 'overview' ? 'fill' : 'cover';
             try {
+                const was = output.visible;
                 if (a.mode === 'video') {
                     const atlas = processToYUV(img, { outW: outW, outH: outH, crop: crop, fit: fit, scale: a.scale });
-                    cr.frame(ref, atlas, frames); frames++; diagnostics.frames = frames;
+                    output.publish(atlas, frames); frames++; diagnostics.frames = frames;
                     if (a.save && frames === 1) fs.writeFileSync(a.save, encodePNG(yuvAtlasToRGBA(atlas, outW, outH), outW, outH));
                 } else {
                     const o = processImage(img, { outW: outW, outH: outH, crop: crop, fit: fit, scale: a.scale });
-                    cr.pixels(ref, null, o.rgba); frames++; diagnostics.frames = frames;
+                    output.publish(o.rgba, frames); frames++; diagnostics.frames = frames;
                     if (a.save && frames === 1) fs.writeFileSync(a.save, encodePNG(o.rgba, outW, outH));
                 }
-                // Publish a fresh, verified map before making the layer visible.
-                apply(true);
+                if (!was && hub) hub.status();
                 diagnostics.timing = Date.now() - t;
                 if (a.verbose || frames % Math.max(1, Math.round(a.fps * 10)) === 0)
                     log('frame ' + frames + ' (' + img.width + 'x' + img.height + '->' + outW + 'x' + outH + ', ' + (Date.now() - t) + ' ms, ' + (frames / ((Date.now() - t0) / 1000)).toFixed(1) + ' fps)');
-            } catch (e) { apply(false); diagnostics.error = String(e.message).slice(0, 120); log('processamento falhou: ' + e.message); }
+            } catch (e) { hide(); diagnostics.error = String(e.message).slice(0, 120); log('processamento falhou: ' + e.message); }
             if (a.once) return endOnce();
             setTimeout(tick, Math.max(0, a.interval - (Date.now() - t)));
         });
     }
     tick();
 
-    const end = () => { stopped = true; try { cr.set(ref, { visible: false }); } catch (e) {} cr.close(); setTimeout(() => process.exit(0), 150); };
+    const end = () => { stopped = true; try { output.enable(false); } catch (e) {} cr.close(); setTimeout(() => process.exit(0), 150); };
     process.on('SIGINT', end);
     process.on('SIGTERM', end);
 }

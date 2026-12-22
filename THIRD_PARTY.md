@@ -5,7 +5,7 @@
   The upstream top-level licence describes MPL-2.0 for its code. Original notices are preserved;
   this distribution conservatively includes both licences and the complete source.
 - ClusterRender JavaScript client: Copyright (C) 2026 Robert Nisipeanu, MPL-2.0,
-  https://github.com/robertnisipeanu/idrive-apps/blob/96a306dbcda5effe1089e26e890c0382b891c061/native/cluster-render/js/cluster_render_client.js.
+  https://github.com/robertnisipeanu/idrive-apps/blob/f2b4eabf3da09078a88ea79749768a125cdb5192/native/cluster-render/js/cluster_render_client.js.
   This is public client source, not BMW firmware or an SDK.
 - New packaging, preflight, tests and service definition: MIT.
 

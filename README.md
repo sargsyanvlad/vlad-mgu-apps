@@ -4,10 +4,22 @@ Experimental Store packaging of [isaakbruno2/carplay-map-cluster](https://github
 It mirrors the **Dashboard** map already on the centre screen into an iDrive 7 instrument cluster.
 It does not add a second CarPlay video stream and does not patch BMW's CarPlay executable.
 
+## Branch codex/carplay-cluster · 0.1.4
+
+An opt-in [HORIZON window](https://github.com/sargsyanvlad/neskuchno/blob/codex/carplay-cluster/docs/MAP.md) can host the Dashboard mirror. The service honours placement, hide and release events. It pauses capture and relinquishes its layer when it detects a Maps on cluster video layer. This branch is bench-tested only. Test screen changes while parked.
+
+**Background maps require a separate phone feed.** With an unsupported CarPlay build, switching to music or BMW menus still hides the mirror. For an independent feed test, disable Mirror, hide Neskuchno and use Maps on cluster on the stock display. Record when you open another CarPlay app and when you enter iDrive. Allow 90 seconds per screen and verify a changed route visually. Save the original application's log archive outside the repository.
+
+```sh
+python3 tools/check_background.py /path/to/woc-logs-test.tar.gz --carplay 2026-12-22T15:00:00+04:00 --idrive 2026-12-22T15:02:00+04:00
+```
+
+Substitute real switch times including offsets. Omit both for a whole-log summary. The tool reads only `samples.log` and rotations using the [upstream sampler format](https://github.com/robertnisipeanu/idrive-apps/blob/f2b4eabf3da09078a88ea79749768a125cdb5192/native/waze-on-cluster/daemon/src/sampler.rs). It counts seconds with incoming frames, pictures offered to the cluster, and both in the same sample. `last_both` is the last such second relative to the switch. Renderer uploads include unrelated clients. Gaps are inconclusive. Counters alone cannot identify Yandex or prove a visible, live route.
+
 ## Install from the car
 
 1. Keep the standard sources `robertnisipeanu/mgu-store` and `robertnisipeanu/idrive-apps` enabled and online.
-2. Add this repository in **Store → Settings → Add source** and choose **Branch main**.
+2. Add this repository in **Store → Settings → Add source** and choose **Branch codex/carplay-cluster**.
 3. Install **CarPlay Map Mirror**. Store installs the service, cluster renderer and app privacy dependency first.
 4. Use **Store → Settings → Restart head unit** when requested.
 5. Set **Instrument cluster → Central display area → Map view**.
