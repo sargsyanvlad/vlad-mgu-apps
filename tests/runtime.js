@@ -50,6 +50,7 @@ async function run() {
     function requireFake(id) {
         if (id === 'fs') return fakeFs;
         if (id === 'net') return fakeNet;
+        if (id === './second_screen.js') return {check: () => Promise.resolve({state: 'yes', build: 'X', library: 'a', carplay: 'b'})};
         if (id === './dashboard.js') return require('../tools/vlad-carplay-mirror/dashboard');
         if (id === './cluster_render_client.js') return {ClusterRender: Renderer};
         if (id === '/usr/lib/someip.node') return {buildProxy: () => Promise.resolve(proxy)};
@@ -108,6 +109,7 @@ async function run() {
         assert.strictEqual(frames, sent, kind + ' is not sent to the renderer');
         assert.strictEqual(client.updates[client.updates.length - 1].visible, false);
     }
+    assert.strictEqual(writes[writes.length - 1].diagnostics.second.state, 'yes', 'the second-screen check is in the status');
     // Old clients cannot re-enable the dangerous unfiltered mode.
     socket.emit('data', Buffer.from('{"cmd":"layout-manual"}\n'));
     tick();

@@ -39,3 +39,7 @@ The owner confirmed More map still hides labels at the edges of the full map lay
 - The map follows a cluster theme's window: `tests/runtime.js` (place, frame size, hidden until a verified frame, back on the own target after the theme, a lost renderer or a refused layer).
 - `tests/joint.js`: this mirror and Neskuchno 0.19.0 against cluster-render 0.11.0's own service on a computer, its display and the screen capture replaced. The map opens in HORIZON, closes on Spotify, a fullscreen map and the launcher, opens again on the Dashboard, and returns to its own place on another look and on Hide.
 - Not checked in a car.
+
+## Version 0.2.1
+
+A read-only check of the CarPlay library (`tests/second_screen.js`). Mirroring is unchanged. Not checked in a car.
