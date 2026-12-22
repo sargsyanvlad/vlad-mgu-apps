@@ -33,3 +33,9 @@ Run `node tests/dashboard.js`, `node tests/runtime.js`, `node tests/store.js`.
 ## Version 0.1.3
 
 The owner confirmed More map still hides labels at the edges of the full map layer. Fit cluster therefore places the entire crop inside the upstream patch's advertised UI safe rectangle instead of filling the video layer. Offline tests check containment/aspect ratio, identical per-pixel RGBA/YUV placement and black/neutral margins, migration from the owner's legacy More map preference, and persistence of schema-2 choices. Existing Dashboard/Spotify transitions still pass. The safe rectangle is a reference geometry, not a measurement of this owner's particular cluster; real-car display confirmation remains necessary.
+
+## Version 0.2.0
+
+- The map follows a cluster theme's window: `tests/runtime.js` (place, frame size, hidden until a verified frame, back on the own target after the theme, a lost renderer or a refused layer).
+- `tests/joint.js`: this mirror and Neskuchno 0.19.0 against cluster-render 0.11.0's own service on a computer, its display and the screen capture replaced. The map opens in HORIZON, closes on Spotify, a fullscreen map and the launcher, opens again on the Dashboard, and returns to its own place on another look and on Hide.
+- Not checked in a car.

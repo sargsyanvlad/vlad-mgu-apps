@@ -26,6 +26,10 @@ The mirror starts **off after every head-unit boot**. Enable it in the app when 
 Closing the control app leaves an enabled mirror running. **Disable map mirror** returns the map slot.
 To remove it, remove the app and then **CarPlay Map Mirror service** in Store.
 
+## In a cluster theme (0.2.0)
+
+A theme that takes the `map` target into its own picture (cluster-render's "Hosting from layers"; Neskuchno 0.19.0 on: look **HORIZON**, setting **HORIZON: the phone's map**) shows this mirror's map in its window. The mirror then draws there, cropped to fill the window, and goes back to the cluster's own map place when the theme hides or ends. It needs cluster-render 0.8.2 or newer. Nothing else changes: the map is there only while CarPlay Dashboard is on the centre screen, and this app still has to be enabled after each start of the head unit. Checked with both apps against cluster-render's test build on a computer, not in a car.
+
 ## Limits and verification
 
 - Upstream reports success on a G20 with firmware G_20w28.3 and CarPlay 0.20.20.

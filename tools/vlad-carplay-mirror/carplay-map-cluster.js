@@ -117,6 +117,16 @@ function encodePNG(rgba, w, h) {
 }
 
 /* ---------------------------------------------------------------- crop + escala */
+/* 0.2.0: where the map is drawn. A cluster theme can take the `map` target into its own picture (cluster-render, PROTOCOL.md
+ * "Hosting from layers"); the service then tells every client the place in a `host` event, and the producer moves its layer there.
+ * ev: that event, or null. Returns the layer's target, rectangle and frame size (a frame's width is a multiple of 4, its height even). */
+function placeFor(ev, target, outW, outH) {
+    const own = { hosted: false, shown: true, target: target, x: 0, y: 0, w: outW, h: outH, vw: outW, vh: outH };
+    if (!ev || !ev.into) return own;
+    const w = ev.w | 0, h = ev.h | 0, vw = Math.min(outW, w) & ~3, vh = Math.min(outH, h) & ~1;
+    if (vw < 64 || vh < 32) return own;
+    return { hosted: true, shown: ev.shown !== 0, target: String(ev.into), x: ev.x | 0, y: ev.y | 0, w: w, h: h, vw: vw, vh: vh };
+}
 function clampCrop(c, w, h) {
     const x = Math.max(0, Math.min(w - 1, c.x | 0)), y = Math.max(0, Math.min(h - 1, c.y | 0));
     return { x: x, y: y, w: Math.max(1, Math.min(w - x, c.w | 0)), h: Math.max(1, Math.min(h - y, c.h | 0)) };
@@ -456,7 +466,7 @@ function main() {
         const saved = JSON.parse(fs.readFileSync(viewPath, 'utf8'));
         if (saved.schema === 2 && ['cluster', 'balanced', 'overview', 'large'].includes(saved.profile)) a.profile = saved.profile;
     } catch (e) {}
-    const diagnostics = { capture: 'none', format: 'not checked', frames: 0, error: '', renderer: 'connecting', target: 'unknown', holder: '', timing: 0, profile: a.profile };
+    const diagnostics = { capture: 'none', format: 'not checked', frames: 0, error: '', renderer: 'connecting', target: 'unknown', holder: '', timing: 0, profile: a.profile, place: 'cluster map' };
     const { ClusterRender } = require('./cluster_render_client.js');
     const cr = new ClusterRender('vlad_carplay_map', a.socket);
     cr.on('ready', () => { diagnostics.renderer = 'ready'; log('cluster-render ready: backend ' + cr.backend + ', targets ' + cr.targets); });
@@ -469,9 +479,32 @@ function main() {
     cr.on('budget', (c, m, why) => log('budget ' + c + '/' + m + ' KB/s' + (why ? ': ' + why : '')));
     cr.on('refused', (op, ref, why) => { diagnostics.error = 'Renderer: ' + String(why || op).slice(0, 100); log('RECUSADO ' + op + (why ? ': ' + why : '')); });
 
-    const ref = a.mode === 'video'
-        ? cr.video({ target: a.target, x: 0, y: 0, w: outW, h: outH, vw: outW, vh: outH, fps: Math.max(1, Math.round(a.fps)), contend: a.contend, visible: false })
-        : cr.image({ target: a.target, x: 0, y: 0, w: outW, h: outH, iw: outW, ih: outH, contend: a.contend, sampling: 'bilinear', visible: false });
+    let shownState = false;
+    let place = placeFor(null, a.target, outW, outH);
+    /* A layer cannot change its target or frame size, so each place has its own; it starts hidden, until a verified frame is in it. */
+    function makeLayer() {
+        const o = { target: place.target, x: place.x, y: place.y, w: place.w, h: place.h, contend: a.contend && !place.hosted, visible: false };
+        if (place.hosted) o.hosted = a.target;
+        shownState = false;
+        return a.mode === 'video'
+            ? cr.video(Object.assign(o, { vw: place.vw, vh: place.vh, fps: Math.max(1, Math.round(a.fps)) }))
+            : cr.image(Object.assign(o, { iw: place.vw, ih: place.vh, sampling: 'bilinear' }));
+    }
+    function moveTo(ev, why) {
+        const next = placeFor(ev, a.target, outW, outH);
+        if (JSON.stringify(next) === JSON.stringify(place)) return;
+        place = next;
+        cr.drop(ref);
+        ref = makeLayer();
+        diagnostics.place = place.hosted ? 'theme window ' + place.w + 'x' + place.h : 'cluster map';
+        log('map place: ' + diagnostics.place + ' on ' + place.target + ' at ' + place.x + ',' + place.y + (why ? ' (' + why + ')' : ''));
+    }
+    cr.on('host', (t, ev) => { if (t === a.target) moveTo(ev, ''); });
+    /* The service ends every host with its restart: back on the own target until it says otherwise. */
+    cr.on('disconnected', () => moveTo(null, 'renderer disconnected'));
+    /* A hosted layer that is refused must not leave the map nowhere. */
+    cr.on('refused', (op, r, why) => { if (op === 'layer' && r === ref && place.hosted) moveTo(null, 'refused: ' + why); });
+    let ref = makeLayer();
     if (!ref) { console.error(a.mode + ' layer recusado'); process.exit(1); }
     log('alvo ' + a.target + ' ' + outW + 'x' + outH + ' (' + a.mode + '), crop ' + [a.crop.x, a.crop.y, a.crop.w, a.crop.h].join(',') +
         ', fit ' + a.fit + '/' + a.scale + ', captura ' + a.capture + '(' + a.order + '), ' + a.fps + ' fps, gate ' + (a.gate ? 'on' : 'OFF') + (a.requireGuidance ? ' (só navegando)' : '') +
@@ -502,7 +535,7 @@ function main() {
         log('>> controle: ' + cmd);
     }, log) : null;
 
-    let stopped = false, frames = 0, t0 = Date.now(), shownState = false;
+    let stopped = false, frames = 0, t0 = Date.now();
     function apply(want) {
         if (want && shownState !== true) { cr.set(ref, { visible: true }); shownState = true; }
         else if (!want && shownState !== false) { cr.set(ref, { visible: false }); shownState = false; }
@@ -511,7 +544,7 @@ function main() {
     function tick() {
         if (stopped) return;
         /* base: ligado + CarPlay na frente (+ navegando, se exigido). Sem isso, nem captura. */
-        const base = ctlState.masterEnabled && gate.front && (!a.requireGuidance || gate.guidance !== false);
+        const base = place.shown && ctlState.masterEnabled && gate.front && (!a.requireGuidance || gate.guidance !== false);
         if (!base) { apply(false); setTimeout(tick, 150); return; }
         const t = Date.now();
         grab(a, (err, img) => {
@@ -519,7 +552,7 @@ function main() {
             diagnostics.capture = img.width + 'x' + img.height;
             diagnostics.error = '';
             // A screen-change or disable can arrive during asynchronous capture.
-            if (!ctlState.masterEnabled || !gate.front) { apply(false); return setTimeout(tick, 150); }
+            if (!place.shown || !ctlState.masterEnabled || !gate.front) { apply(false); return setTimeout(tick, 150); }
             const d = detectDashboard(img, a.fmt);
             diagnostics.format = d.dashboard ? 'Dashboard grid ' + Math.round(d.grid*100) + '%' : 'hidden: not Dashboard';
             if (d.dashboard !== fmtState) {
@@ -528,23 +561,24 @@ function main() {
                 if (hub) hub.status();
             }
             if (!d.dashboard) { apply(false); if (a.once) return endOnce(); return setTimeout(tick, Math.max(0, a.fmtInterval - (Date.now()-t))); }
+            // In a theme's window the theme has already kept the gauges away: fill it, without the black margins of Fit cluster.
             const crop = dashboard.crop(img, a.profile);
-            const fit = a.profile === 'cluster' ? 'cluster' : a.profile === 'overview' ? 'fill' : 'cover';
+            const fit = place.hosted ? 'cover' : a.profile === 'cluster' ? 'cluster' : a.profile === 'overview' ? 'fill' : 'cover';
             try {
                 if (a.mode === 'video') {
-                    const atlas = processToYUV(img, { outW: outW, outH: outH, crop: crop, fit: fit, scale: a.scale });
+                    const atlas = processToYUV(img, { outW: place.vw, outH: place.vh, crop: crop, fit: fit, scale: a.scale });
                     cr.frame(ref, atlas, frames); frames++; diagnostics.frames = frames;
-                    if (a.save && frames === 1) fs.writeFileSync(a.save, encodePNG(yuvAtlasToRGBA(atlas, outW, outH), outW, outH));
+                    if (a.save && frames === 1) fs.writeFileSync(a.save, encodePNG(yuvAtlasToRGBA(atlas, place.vw, place.vh), place.vw, place.vh));
                 } else {
-                    const o = processImage(img, { outW: outW, outH: outH, crop: crop, fit: fit, scale: a.scale });
+                    const o = processImage(img, { outW: place.vw, outH: place.vh, crop: crop, fit: fit, scale: a.scale });
                     cr.pixels(ref, null, o.rgba); frames++; diagnostics.frames = frames;
-                    if (a.save && frames === 1) fs.writeFileSync(a.save, encodePNG(o.rgba, outW, outH));
+                    if (a.save && frames === 1) fs.writeFileSync(a.save, encodePNG(o.rgba, place.vw, place.vh));
                 }
                 // Publish a fresh, verified map before making the layer visible.
                 apply(true);
                 diagnostics.timing = Date.now() - t;
                 if (a.verbose || frames % Math.max(1, Math.round(a.fps * 10)) === 0)
-                    log('frame ' + frames + ' (' + img.width + 'x' + img.height + '->' + outW + 'x' + outH + ', ' + (Date.now() - t) + ' ms, ' + (frames / ((Date.now() - t0) / 1000)).toFixed(1) + ' fps)');
+                    log('frame ' + frames + ' (' + img.width + 'x' + img.height + '->' + place.vw + 'x' + place.vh + ', ' + (Date.now() - t) + ' ms, ' + (frames / ((Date.now() - t0) / 1000)).toFixed(1) + ' fps)');
             } catch (e) { apply(false); diagnostics.error = String(e.message).slice(0, 120); log('processamento falhou: ' + e.message); }
             if (a.once) return endOnce();
             setTimeout(tick, Math.max(0, a.interval - (Date.now() - t)));
@@ -558,4 +592,4 @@ function main() {
 }
 
 if (require.main === module) main();
-module.exports = { decodePNG, encodePNG, readRaw, processImage, processToYUV, yuvAtlasToRGBA, mapGeometry, detectDashboard, satPct, parseArgs };
+module.exports = { decodePNG, encodePNG, readRaw, processImage, processToYUV, yuvAtlasToRGBA, mapGeometry, placeFor, detectDashboard, satPct, parseArgs };

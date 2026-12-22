@@ -22,8 +22,9 @@ async function run() {
         video(options) { this.options = options; return 1; }
         image(options) { this.options = options; return 1; }
         connect() {}
+        drop(ref) { this.dropped = (this.dropped || 0) + 1; }
         set(ref, options) { this.updates.push(options); }
-        frame() { frames++; }
+        frame(ref, bytes) { frames++; this.last = bytes.length; }
         close() {}
     }
     const proxy = {
@@ -82,6 +83,23 @@ async function run() {
     assert.strictEqual(captures, 1, 'explicit enable captures one frame');
     assert.strictEqual(frames, 1, 'Dashboard frame reaches the renderer');
     assert(client.updates.some((u) => u.visible === true), 'explicit enable shows map');
+    // A theme takes the map into its window: a new hidden layer there, shown with its first frame at that size; and back.
+    client.emit('host', 'map', {into: 'panel', shown: 1, x: 168, y: 220, w: 408, h: 180});
+    assert.strictEqual(JSON.stringify([client.options.target, client.options.hosted, client.options.x, client.options.y, client.options.vw, client.options.vh, client.options.visible, client.options.contend]),
+        JSON.stringify(['panel', 'map', 168, 220, 408, 180, false, false]));
+    client.updates = [];
+    tick();
+    assert.strictEqual(client.last, 408 * 180 * 1.5, 'a frame of the window size');
+    assert(client.updates.some((u) => u.visible === true));
+    client.emit('host', 'hud', {into: 'panel', shown: 1, x: 0, y: 0, w: 200, h: 100});
+    assert.strictEqual(client.dropped, 1, "another target's host is not ours");
+    client.emit('refused', 'layer', 1, 'no room');
+    assert.strictEqual(client.options.target, 'map', 'a refused window: back on the own target');
+    client.emit('host', 'map', {into: 'panel', shown: 1, x: 168, y: 220, w: 408, h: 180});
+    client.emit('disconnected');
+    assert.strictEqual(JSON.stringify([client.options.target, client.options.vw, client.options.vh]), JSON.stringify(['map', 1088, 480]), 'renderer gone: own target');
+    tick();
+    assert.strictEqual(client.last, 1088 * 480 * 1.5);
     // Leaving Dashboard never sends a Spotify/fullscreen/launcher frame.
     const sent = frames;
     for (const kind of ['spotify', 'waze', 'launcher']) {
