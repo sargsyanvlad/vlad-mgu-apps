@@ -28,8 +28,8 @@ async function run() {
     fs.mkdirSync(out, {recursive: true});
     for (const c of catalog.components) {
         const folder = path.join(root, c.path);
-        const artifact = sources.packComponent(c, walk(folder, folder));
-        assert(artifact.equals(sources.packComponent(c, walk(folder, folder))), 'deterministic package');
+        const artifact = await sources.packComponent(c, walk(folder, folder));
+        assert(artifact.equals(await sources.packComponent(c, walk(folder, folder))), 'deterministic package');
         fs.writeFileSync(path.join(out, c.artifact.name), artifact);
         const members = await tar.untgz(artifact, 16 * 1024 * 1024);
         if (c.kind === 'tool') {

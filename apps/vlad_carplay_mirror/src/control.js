@@ -228,7 +228,7 @@ class MapToggleControl extends EventEmitter {
 
     framesText() {
         const d = this.status && this.status.diagnostics;
-        return d ? 'Frames: ' + d.frames + '; slot: ' + (d.target || d.renderer) + '; frame: ' + (d.timing || 0) + ' ms' : '';
+        return d ? 'Frames: ' + d.frames + '; slot: ' + (/^theme/.test(d.place || '') ? d.place : d.target || d.renderer) + '; frame: ' + (d.timing || 0) + ' ms' : '';
     }
 
     /* True while the map is enabled by the user (on or standby). The producer's
